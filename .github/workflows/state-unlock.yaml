@@ -1,0 +1,37 @@
+name: State Unlock
+
+on:
+  workflow_dispatch:
+    inputs:
+      terraform_init_args:
+        description: Additional Terraform init arguments, can be used to customize the backend if required.
+        type: string
+        required: false
+      env:
+        description: Multi-line string of environment variables (in the format <ENV_VARIABLE=<VALUE>).
+        type: string
+        required: false
+      lock_id:
+        description: ID of the lock to remove.
+        type: string
+        required: true
+
+concurrency:
+  group: apply
+  cancel-in-progress: false
+
+permissions: read-all
+
+jobs:
+  workflow:
+    name: Workflow
+    uses: your-org/gh-workflows-terraform/.github/workflows/tf-workspace-state-unlock.yaml@26302728077ba1077cf826e1d8c2029723b0c716 # v0.22.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
+    with:
+      terraform_init_args: ${{ inputs.terraform_init_args }}
+      env: ${{ inputs.env }}
+      lock_id: ${{ inputs.lock_id }}

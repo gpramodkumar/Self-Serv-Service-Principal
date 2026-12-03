@@ -1,0 +1,16 @@
+ignorefile: ./.trivyignore.yaml
+
+severity:
+  - UNKNOWN
+  - LOW
+  - MEDIUM
+  - HIGH
+  - CRITICAL
+
+scan:
+  skip-dirs:
+    - ./.terraform
+
+misconfiguration:
+  terraform:
+    exclude-downloaded-modules: true

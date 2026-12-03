@@ -1,0 +1,14 @@
+# Example Azure Storage backend. To use this instead of the default S3
+# backend: delete the root backend.tf and copy this file to backend.tf in
+# its place, then copy backend.hcl.example (in this same directory) to
+# backend.hcl at the repo root and fill in your own values.
+#
+# use_azuread_auth authenticates via Azure AD - OIDC workload identity
+# federation in CI (the same mechanism this workspace already uses for the
+# azuread provider itself, see providers.tf), and `az login` locally. No
+# storage account access key, and no separate secrets broker, is needed.
+terraform {
+  backend "azurerm" {
+    use_azuread_auth = true
+  }
+}

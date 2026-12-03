@@ -1,0 +1,63 @@
+name: Pull Request
+
+on:
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: read-all
+
+jobs:
+  validate:
+    name: Validate YAML Files
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the JSON Schema CLI
+        uses: sourcemeta/jsonschema@a202506b15bd52e09c0e4ab068ffe81a6a2186e5 # v16.2.0
+
+      - name: Validate YAML files using JSON Schema
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          # Business-unit request YAML files live in top-level <bu>/ directories
+          # named in business_units.yaml (no shared wrapper directory) - so we
+          # build the file list from that, rather than globbing the whole repo
+          # tree, to avoid picking up unrelated YAML (workflows, dependabot, etc).
+          mapfile -t business_units < <(grep -E '^\s*-\s+' business_units.yaml | sed -E 's/^\s*-\s+//')
+
+          yaml_files=()
+          for bu in "${business_units[@]}"; do
+            yaml_files+=("${bu}"/*.yaml)
+          done
+
+          if [ ${#yaml_files[@]} -eq 0 ]; then
+            echo "No business-unit YAML files found. Skipping schema validation."
+            exit 0
+          fi
+
+          jsonschema validate schemas/service_principal_yaml.schema.json "${yaml_files[@]}"
+
+  workflow:
+    name: Workflow
+    needs: [validate]
+    uses: your-org/gh-workflows-terraform/.github/workflows/tf-workspace-plan.yaml@26302728077ba1077cf826e1d8c2029723b0c716 # v0.22.0
+    permissions:
+      contents: read
+      actions: write
+      checks: write
+      id-token: write
+      pull-requests: write
+    secrets:
+      github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
+    # with:
+    #   additional_tools:

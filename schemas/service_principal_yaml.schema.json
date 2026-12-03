@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Service Principal YAML",
+  "description": "Schema for Entra ID Service Principal YAML definition files.",
+  "type": "object",
+  "required": ["name", "primary_owner", "justification"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 100,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "3-100 characters, lowercase alphanumeric and hyphens only, no leading/trailing/consecutive hyphens."
+    },
+    "environment": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9]{1,10}$",
+      "maxLength": 10,
+      "description": "Optional environment suffix appended to the service principal name. Alphanumeric only, up to 10 characters (e.g. dev, prod)."
+    },
+    "primary_owner": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._%+\\-]+@(b2b|corp)\\.example\\.com$",
+      "description": "The primary owner UPN. Must end with @b2b.example.com or @corp.example.com."
+    },
+    "additional_owners": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9._%+\\-]+@(b2b|corp)\\.example\\.com$",
+        "description": "UPN must end with @b2b.example.com or @corp.example.com."
+      },
+      "description": "Optional additional human owner UPNs beyond the primary owner."
+    },
+    "justification": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "description": "Business justification for creating this app registration (1-1000 characters)."
+    },
+    "federated_identity_credentials": {
+      "type": "array",
+      "description": "Optional list of federated identity credentials to associate with the app registration. Used to configure workload identity federation (e.g., GitHub Actions, Kubernetes).",
+      "items": {
+        "type": "object",
+        "required": ["name", "description", "subject"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]*$",
+            "description": "Unique label for this credential. 3-120 characters, must start with alphanumeric, alphanumeric and hyphens only."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 600,
+            "description": "Human-readable description for this credential."
+          },
+          "issuer": {
+            "type": "string",
+            "pattern": "^https://",
+            "default": "https://token.actions.githubusercontent.com",
+            "maxLength": 600,
+            "description": "HTTPS URL of the external OIDC identity provider. Defaults to 'https://token.actions.githubusercontent.com' when omitted."
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600,
+            "description": "Subject claim from the external token that identifies the specific workload (e.g., repo:my-org/my-repo:ref:refs/heads/main)."
+          }
+        }
+      }
+    }
+  }
+}

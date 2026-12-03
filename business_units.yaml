@@ -1,0 +1,5 @@
+# Master list of business units. Each entry must have a matching top-level
+# <bu>/ directory and a sp_<bu>.tf root module invocation.
+business_units:
+  - engineering
+  - finance

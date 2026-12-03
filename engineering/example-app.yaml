@@ -1,0 +1,10 @@
+---
+name: example-app
+primary_owner: owner1@corp.example.com
+additional_owners:
+  - owner2@corp.example.com
+justification: Example service principal request used by a GitHub Actions workflow to call Microsoft Graph.
+federated_identity_credentials:
+  - name: example-app-github-main
+    description: OIDC credential for GitHub Actions on the main branch
+    subject: repo:your-org/example-app:ref:refs/heads/main

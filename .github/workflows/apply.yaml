@@ -1,0 +1,133 @@
+name: Apply
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      terraform_init_args:
+        description: Additional Terraform init arguments, can be used to customize the backend if required.
+        type: string
+        required: false
+      terraform_plan_args:
+        description: Additional Terraform plan arguments.
+        type: string
+        required: false
+      terraform_apply_args:
+        description: Additional Terraform apply arguments.
+        type: string
+        required: false
+      env:
+        description: Multi-line string of environment variables (in the format <ENV_VARIABLE=<VALUE>).
+        type: string
+        required: false
+      tfvars:
+        description: Multi-line string of tfvars to add to the input.auto.tfvars file.
+        type: string
+        required: false
+
+concurrency:
+  group: apply
+  cancel-in-progress: false
+
+permissions: read-all
+
+jobs:
+  validate:
+    name: Validate YAML Files
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the JSON Schema CLI
+        uses: sourcemeta/jsonschema@a202506b15bd52e09c0e4ab068ffe81a6a2186e5 # v16.2.0
+
+      - name: Validate YAML files using JSON Schema
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          # Business-unit request YAML files live in top-level <bu>/ directories
+          # named in business_units.yaml (no shared wrapper directory) - so we
+          # build the file list from that, rather than globbing the whole repo
+          # tree, to avoid picking up unrelated YAML (workflows, dependabot, etc).
+          mapfile -t business_units < <(grep -E '^\s*-\s+' business_units.yaml | sed -E 's/^\s*-\s+//')
+
+          yaml_files=()
+          for bu in "${business_units[@]}"; do
+            yaml_files+=("${bu}"/*.yaml)
+          done
+
+          if [ ${#yaml_files[@]} -eq 0 ]; then
+            echo "No business-unit YAML files found. Skipping schema validation."
+            exit 0
+          fi
+
+          jsonschema validate schemas/service_principal_yaml.schema.json "${yaml_files[@]}"
+
+  detect-changes:
+    name: Detect Changed App Registrations
+    needs: [validate]
+
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      has_changes: ${{ steps.detect.outputs.has_changes }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Full history required to diff across complete push ranges
+
+      - name: Detect changed YAML files
+        id: detect
+        run: |
+          chmod +x scripts/detect-changed-apps.sh
+
+          # Compare all files changed in this push range
+          ./scripts/detect-changed-apps.sh "${{ github.event.before }}" "manifest.json"
+
+          # Check if any apps were detected
+          if [ "$(jq 'length' manifest.json)" -gt 0 ]; then
+            echo "has_changes=true" >> $GITHUB_OUTPUT
+            echo "✅ Detected changes in YAML files"
+          else
+            echo "has_changes=false" >> $GITHUB_OUTPUT
+            echo "ℹ️ No changes detected in YAML files"
+          fi
+
+      - name: Upload manifest artifact
+        if: steps.detect.outputs.has_changes == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: app-manifest
+          path: manifest.json
+          retention-days: 1
+
+  terraform:
+    name: Terraform Apply
+    needs: [detect-changes]
+    uses: your-org/gh-workflows-terraform/.github/workflows/tf-workspace-apply.yaml@26302728077ba1077cf826e1d8c2029723b0c716 # v0.22.0
+    permissions:
+      contents: read
+      actions: write
+      checks: write
+      id-token: write
+      pull-requests: write
+    secrets:
+      github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
+    with:
+      terraform_init_args: ${{ inputs.terraform_init_args }}
+      terraform_plan_args: ${{ inputs.terraform_plan_args }}
+      # The next line deviates from normal workflow files to ensure that apply runs with a
+      # parallelism of 1, which is required to avoid hitting Entra ID concurrency limits
+      # when multiple credentials are being deleted.
+      terraform_apply_args: ${{ format('{0} -parallelism=1', inputs.terraform_apply_args) }}
+      env: ${{ inputs.env }}
+      tfvars: ${{ inputs.tfvars }}
+      # additional_tools:

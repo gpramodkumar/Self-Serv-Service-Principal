@@ -1,0 +1,47 @@
+name: Validate
+
+on:
+  workflow_dispatch:
+    inputs:
+      terraform_init_args:
+        description: Additional Terraform init arguments, can be used to customize the backend if required.
+        type: string
+        required: false
+      terraform_plan_args:
+        description: Additional Terraform plan arguments.
+        type: string
+        required: false
+      env:
+        description: Multi-line string of environment variables (in the format <ENV_VARIABLE=<VALUE>).
+        type: string
+        required: false
+      tfvars:
+        description: Multi-line string of tfvars to add to the input.auto.tfvars file.
+        type: string
+        required: false
+
+concurrency:
+  group: validate
+  cancel-in-progress: true
+
+permissions: read-all
+
+jobs:
+  workflow:
+    name: Workflow
+    uses: your-org/gh-workflows-terraform/.github/workflows/tf-workspace-plan.yaml@26302728077ba1077cf826e1d8c2029723b0c716 # v0.22.0
+    permissions:
+      contents: read
+      actions: write
+      checks: write
+      id-token: write
+      pull-requests: write
+    secrets:
+      github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
+    with:
+      add_pr_comments: false
+      terraform_init_args: ${{ inputs.terraform_init_args }}
+      terraform_plan_args: ${{ inputs.terraform_plan_args }}
+      env: ${{ inputs.env }}
+      tfvars: ${{ inputs.tfvars }}
+      # additional_tools:

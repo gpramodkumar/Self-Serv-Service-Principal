@@ -1,0 +1,173 @@
+{
+  // See https://go.microsoft.com/fwlink/?LinkId=733558
+  // for the documentation about the tasks.json format
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "login:state:ro",
+      "type": "shell",
+      "options": {
+        "env": {
+          "TF_STATE_MODE": "ro"
+        }
+      },
+      "command": "./hack/state-login.sh",
+      "windows": {
+        "command": "./hack/state-login.ps1"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "login:state:rw",
+      "type": "shell",
+      "options": {
+        "env": {
+          "TF_STATE_MODE": "rw"
+        }
+      },
+      "command": "./hack/state-login.sh",
+      "windows": {
+        "command": "./hack/state-login.ps1"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "init",
+      "type": "shell",
+      "command": "terraform",
+      "args": [
+        "init",
+        "-backend-config=\"profile=backend\"",
+        "-lockfile=readonly"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "init:no-backend",
+      "type": "shell",
+      "command": "terraform",
+      "args": [
+        "init",
+        "-backend=false",
+        "-lockfile=readonly"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "init:upgrade",
+      "type": "shell",
+      "command": "terraform",
+      "args": [
+        "init",
+        "-backend-config=\"profile=backend\"",
+        "-upgrade"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "init:upgrade:no-backend",
+      "type": "shell",
+      "command": "terraform",
+      "args": [
+        "init",
+        "-backend=false",
+        "-upgrade"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "providers:lock",
+      "type": "shell",
+      "command": "terraform",
+      "args": [
+        "providers",
+        "lock",
+        "-platform=linux_amd64",
+        "-platform=linux_arm64",
+        "-platform=darwin_amd64",
+        "-platform=darwin_arm64",
+        "-platform=windows_amd64"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "fmt",
+      "type": "shell",
+      "command": "terraform",
+      "args": [
+        "fmt",
+        "-recursive"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "validate",
+      "type": "shell",
+      "command": "terraform",
+      "args": [
+        "validate"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "tflint:init",
+      "type": "shell",
+      "command": "tflint",
+      "args": [
+        "--init"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "tflint",
+      "type": "shell",
+      "command": "tflint",
+      "args": [
+        "--recursive",
+        "--format",
+        "compact"
+      ],
+      "problemMatcher": [
+        {
+          "owner": "tflint-compact",
+          "source": "tflint",
+          "pattern": [
+            {
+              "regexp": "^(.+):(\\d+):(\\d+):\\s(Error|Warning|Notice)\\s-\\s(.+)\\s\\((.+)\\)$",
+              "file": 1,
+              "line": 2,
+              "column": 3,
+              "severity": 4,
+              "message": 5,
+              "code": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "trivy",
+      "type": "shell",
+      "command": "trivy",
+      "args": [
+        "config",
+        "--config",
+        "./trivy.yaml",
+        "--format",
+        "table",
+        "./"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "plan",
+      "type": "shell",
+      "command": "terraform",
+      "args": [
+        "plan",
+        "-lock=false"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}

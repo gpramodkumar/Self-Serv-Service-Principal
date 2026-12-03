@@ -1,0 +1,42 @@
+# Ignore terraform directories
+.terraform/
+
+# Ignore tfstate files
+*.tfstate
+*.tfstate.*
+
+# Ignore crash log files
+crash.log
+crash.*.log
+
+# Ignore tfvars
+*.auto.tfvars
+*.auto.tfvars.json
+
+# Ignore override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Ignore CLI configuration files
+.terraformrc
+terraform.rc
+
+# Ignore plan files
+*.tfplan
+
+# Ignore output files
+terraform*.out
+
+# Ignore reports
+trivy-report.json
+
+# Ignore Python virtual environments
+.venv/
+
+*yaml.bak
+
+# Ignore the real backend config (contains your bucket/storage account names);
+# only backend.hcl.example and backend-examples/*/backend.hcl.example are tracked
+backend.hcl

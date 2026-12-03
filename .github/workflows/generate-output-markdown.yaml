@@ -1,0 +1,239 @@
+name: Generate Markdown
+
+on:
+  workflow_run:
+    workflows:
+      - Apply
+    types:
+      - completed
+
+permissions: read-all
+
+jobs:
+  gate:
+    name: Verify Upstream Apply Run
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      terraform_apply_succeeded: ${{ steps.inspect.outputs.terraform_apply_succeeded || steps.result.outputs.terraform_apply_succeeded }}
+      has_manifest: ${{ steps.inspect.outputs.has_manifest || steps.result.outputs.has_manifest }}
+      head_sha: ${{ steps.result.outputs.head_sha }}
+    steps:
+      - name: Verify upstream workflow conclusion and branch
+        id: result
+        env:
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [[ "$CONCLUSION" != "success" ]]; then
+            echo "::notice::Skipping: Upstream workflow did not succeed (conclusion: $CONCLUSION)"
+            echo "terraform_apply_succeeded=false" >> "$GITHUB_OUTPUT"
+            echo "has_manifest=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$HEAD_BRANCH" != "main" ]]; then
+            echo "::notice::Skipping: Upstream workflow is not from main branch (branch: $HEAD_BRANCH)"
+            echo "terraform_apply_succeeded=false" >> "$GITHUB_OUTPUT"
+            echo "has_manifest=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify upstream Terraform Apply job and manifest artifact
+        id: inspect
+        if: steps.result.outputs.proceed == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const runId = context.payload.workflow_run.id;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+              owner,
+              repo,
+              run_id: runId,
+              per_page: 100,
+            });
+
+            // Log all jobs for debugging
+            core.info('Available jobs: ' + jobs.map(j => `${j.id} (${j.name})`).join(', '));
+
+            // Match by job ID first (most reliable for reusable workflows),
+            // then by exact name, then by case-insensitive substring match.
+            // Prioritize jobs with "Apply" but not "Plan" to exclude plan-only jobs.
+            const tfJob = jobs.find((job) =>
+              job.id === 'terraform' ||
+              job.name === 'Terraform Apply' ||
+              (job.name.toLowerCase().includes('apply') &&
+               !job.name.toLowerCase().includes('plan'))
+            );
+            const terraformApplySucceeded = tfJob && tfJob.conclusion === 'success';
+
+            if (!tfJob) {
+              core.warning(`Terraform Apply job not found in workflow run ${runId}.`);
+              core.warning('All jobs: ' + JSON.stringify(jobs.map(j => ({id: j.id, name: j.name, conclusion: j.conclusion}))));
+            } else {
+              core.info(`Terraform Apply job found (id=${tfJob.id}, name=${tfJob.name}, conclusion=${tfJob.conclusion})`);
+            }
+
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              owner,
+              repo,
+              run_id: runId,
+              per_page: 100,
+            });
+
+            const manifest = artifacts.find((artifact) => artifact.name === 'app-manifest');
+            const hasManifest = !!manifest;
+
+            core.info(hasManifest
+              ? `Found app-manifest artifact (id=${manifest.id}).`
+              : 'No app-manifest artifact found (likely no changed YAML files).');
+
+            core.setOutput('terraform_apply_succeeded', terraformApplySucceeded ? 'true' : 'false');
+            core.setOutput('has_manifest', hasManifest ? 'true' : 'false');
+
+      - name: Set outputs when skipped
+        if: steps.result.outputs.proceed != 'true'
+        run: |
+          echo "terraform_apply_succeeded=false" >> "$GITHUB_OUTPUT"
+          echo "has_manifest=false" >> "$GITHUB_OUTPUT"
+        id: skipped_outputs
+
+  generate-markdown:
+    name: Generate Service Principal Markdown documentation
+    needs: [gate]
+    concurrency:
+      group: output-branch
+      cancel-in-progress: false
+    if: |
+      needs.gate.outputs.terraform_apply_succeeded == 'true' &&
+      needs.gate.outputs.has_manifest == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Setup
+        id: setup
+        run: |
+          set -euo pipefail
+
+          workflow_config='${{ vars.WORKFLOW_CONFIG || '{}' }}'
+          backend_role_arn="$(jq -r '.backend.awsIamRoleArnRo' <<<"${workflow_config}")"
+
+          if [[ -z "${backend_role_arn}" ]] || [[ "${backend_role_arn}" == "null" ]]; then
+            echo "::error::Missing backend.awsIamRoleArnRo in WORKFLOW_CONFIG repository variable."
+            exit 1
+          fi
+
+          {
+            echo "backend_role_arn=${backend_role_arn}"
+            echo "run_id=${{ github.event.workflow_run.id }}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Download manifest artifact from Apply workflow run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          artifact_id="$(gh api \
+            repos/${{ github.repository }}/actions/runs/${{ steps.setup.outputs.run_id }}/artifacts \
+            --jq '.artifacts[] | select(.name=="app-manifest") | .id' | head -n1)"
+
+          if [[ -z "${artifact_id}" ]]; then
+            echo "::error::app-manifest artifact not found on triggering Apply run."
+            exit 1
+          fi
+
+          gh api \
+            repos/${{ github.repository }}/actions/artifacts/${artifact_id}/zip \
+            > app-manifest.zip
+
+          unzip -o app-manifest.zip
+
+      - name: Configure backend auth
+        id: auth
+        uses: your-org/gh-action-aws-auth@d8d9c0bec9a171518dbc7efd9df5ec2649371c6e # v0.3.0
+        with:
+          working_directory: .
+          profiles: |
+            { "backend": { "role_arn": "${{ steps.setup.outputs.backend_role_arn }}" }}
+          export_env: false
+          login: false
+
+      - name: Create tfvars
+        run: |
+          set -euo pipefail
+          cat > input.auto.tfvars <<EOF
+          gh_workflow = true
+          EOF
+
+      - name: Set-up Terraform
+        uses: your-org/gh-action-setup-tf@47e8a249d5fb0c2773a9540281636301d32a27bb # v0.8.0
+        with:
+          github_token: ${{ github.token }}
+          working_directory: .
+
+      - name: Terraform Init
+        run: terraform init -backend-config="profile=backend" -lockfile=readonly
+
+      - name: Preserve scripts before branch switch
+        run: |
+          set -euo pipefail
+
+          # Copy scripts to temp location so they are not overwritten when switching branches.
+          mkdir -p /tmp/scripts-backup
+          cp -r scripts/* /tmp/scripts-backup/
+
+      - name: Checkout output branch
+        run: |
+          set -euo pipefail
+
+          git fetch origin output || echo "ℹ️ Output branch does not exist yet - will create"
+
+          if git rev-parse origin/output >/dev/null 2>&1; then
+            git checkout -B output origin/output
+          else
+            git checkout -b output
+          fi
+
+      - name: Generate Markdown file(s)
+        run: |
+          set -euo pipefail
+          scriptfile="/tmp/scripts-backup/generate-output-markdown.sh"
+          chmod +x "$scriptfile"
+          "$scriptfile" "manifest.json"
+
+      - name: Commit and push output files
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git add output/
+
+          if git diff --staged --quiet; then
+            echo "ℹ️ No changes to commit"
+          else
+            git commit -m "docs: update app registration outputs [skip ci]"
+            git push -f origin output
+            echo "✅ Output files committed and pushed to output branch"
+          fi

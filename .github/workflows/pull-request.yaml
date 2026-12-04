@@ -47,17 +47,38 @@ jobs:
 
           jsonschema validate schemas/service_principal_yaml.schema.json "${yaml_files[@]}"
 
-  workflow:
-    name: Workflow
+  # NOTE: this job is a placeholder. It does not run `terraform plan` and
+  # does not touch any cloud account or Entra ID tenant. See CONTRIBUTING.md
+  # section 1a ("The CI execution engine") - until you supply your own
+  # reusable workflow (or inline the equivalent steps) and point this job at
+  # it, pull requests only get the schema validation above, not a plan
+  # preview.
+  ci-engine-not-configured:
+    name: CI engine not configured
     needs: [validate]
-    uses: your-org/gh-workflows-terraform/.github/workflows/tf-workspace-plan.yaml@26302728077ba1077cf826e1d8c2029723b0c716 # v0.22.0
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: write
-      checks: write
-      id-token: write
       pull-requests: write
-    secrets:
-      github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
-    # with:
-    #   additional_tools:
+    steps:
+      - name: Explain why no plan preview was generated
+        run: |
+          echo "::warning::No Terraform plan preview was generated for this pull request. This public reference template doesn't ship a real CI execution engine - the piece that authenticates to your cloud/tenant and actually runs terraform plan. See CONTRIBUTING.md section 1a ('The CI execution engine') for what to supply before this step does real work. The YAML schema validation above did run, and is the actual gate this template enforces on its own."
+          exit 0
+
+      # --- Reference only - this is what the real job looks like once
+      # --- you've built, or point at, your own reusable workflow
+      # --- (CONTRIBUTING.md 1a). Replace the step above with this, or
+      # --- with your own equivalent inlined steps.
+      #
+      # uses: <your-org>/<your-workflows-repo>/.github/workflows/tf-workspace-plan.yaml@<ref>
+      # permissions:
+      #   contents: read
+      #   actions: write
+      #   checks: write
+      #   id-token: write
+      #   pull-requests: write
+      # secrets:
+      #   github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
+      # # with:
+      # #   additional_tools:

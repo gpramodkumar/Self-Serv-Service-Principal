@@ -23,15 +23,32 @@ concurrency:
 permissions: read-all
 
 jobs:
-  workflow:
-    name: Workflow
-    uses: your-org/gh-workflows-terraform/.github/workflows/tf-workspace-state-rm.yaml@26302728077ba1077cf826e1d8c2029723b0c716 # v0.22.0
+  # NOTE: placeholder - see CONTRIBUTING.md section 1a ("The CI execution
+  # engine"). Until you supply your own reusable workflow (or inline the
+  # equivalent steps) and point this job at it, `terraform state rm` cannot
+  # run from CI.
+  ci-engine-not-configured:
+    name: CI engine not configured
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
-    secrets:
-      github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
-    with:
-      terraform_init_args: ${{ inputs.terraform_init_args }}
-      env: ${{ inputs.env }}
-      addresses: ${{ inputs.addresses }}
+    steps:
+      - name: Explain why state rm did not run
+        run: |
+          echo "::warning::'terraform state rm' did not run. This public reference template doesn't ship a real CI execution engine - the piece that authenticates to your cloud/tenant and actually runs Terraform. See CONTRIBUTING.md section 1a ('The CI execution engine') for what to supply before this step does real work."
+          exit 0
+
+      # --- Reference only - replace the step above with this (or your own
+      # --- equivalent inlined steps) once you've built/pointed at your own
+      # --- reusable workflow (CONTRIBUTING.md 1a).
+      #
+      # uses: <your-org>/<your-workflows-repo>/.github/workflows/tf-workspace-state-rm.yaml@<ref>
+      # permissions:
+      #   contents: read
+      #   id-token: write
+      # secrets:
+      #   github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
+      # with:
+      #   terraform_init_args: ${{ inputs.terraform_init_args }}
+      #   env: ${{ inputs.env }}
+      #   addresses: ${{ inputs.addresses }}

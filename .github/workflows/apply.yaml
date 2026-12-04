@@ -109,25 +109,53 @@ jobs:
           path: manifest.json
           retention-days: 1
 
-  terraform:
-    name: Terraform Apply
+  # NOTE: this job is a placeholder. It does not run Terraform and does not
+  # touch any cloud account or Entra ID tenant. See CONTRIBUTING.md section
+  # 1a ("The CI execution engine") - until you supply your own reusable
+  # workflow (or inline the equivalent steps) and point this job at it, this
+  # repository only validates and reviews requests; it never applies them.
+  #
+  # IMPORTANT when you do wire up a real engine: rename this job's id back
+  # to `terraform` and its `name:` back to `Terraform Apply` (both appear in
+  # the commented-out block below). generate-output-json.yaml and
+  # generate-output-markdown.yaml detect a successful apply by looking for a
+  # job with exactly that id or name inside this workflow's run - if you
+  # uncomment the real job without restoring those, output generation will
+  # silently keep skipping forever instead of erroring, which is much
+  # harder to notice.
+  ci-engine-not-configured:
+    name: CI engine not configured
     needs: [detect-changes]
-    uses: your-org/gh-workflows-terraform/.github/workflows/tf-workspace-apply.yaml@26302728077ba1077cf826e1d8c2029723b0c716 # v0.22.0
+    if: needs.detect-changes.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: write
-      checks: write
-      id-token: write
-      pull-requests: write
-    secrets:
-      github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
-    with:
-      terraform_init_args: ${{ inputs.terraform_init_args }}
-      terraform_plan_args: ${{ inputs.terraform_plan_args }}
-      # The next line deviates from normal workflow files to ensure that apply runs with a
-      # parallelism of 1, which is required to avoid hitting Entra ID concurrency limits
-      # when multiple credentials are being deleted.
-      terraform_apply_args: ${{ format('{0} -parallelism=1', inputs.terraform_apply_args) }}
-      env: ${{ inputs.env }}
-      tfvars: ${{ inputs.tfvars }}
-      # additional_tools:
+    steps:
+      - name: Explain why nothing was applied
+        run: |
+          echo "::warning::No Terraform apply happened. This public reference template doesn't ship a real CI execution engine - the piece that authenticates to your cloud/tenant and actually runs terraform plan/apply. See CONTRIBUTING.md section 1a ('The CI execution engine') for what to supply before this step does real work. Nothing has been created, changed, or deleted in any Entra ID tenant or cloud account by this run."
+          exit 0
+
+      # --- Reference only - this is what the real job looks like once
+      # --- you've built, or point at, your own reusable workflow
+      # --- (CONTRIBUTING.md 1a). Replace the step above with this, or
+      # --- with your own equivalent inlined steps.
+      #
+      # uses: <your-org>/<your-workflows-repo>/.github/workflows/tf-workspace-apply.yaml@<ref>
+      # permissions:
+      #   contents: read
+      #   actions: write
+      #   checks: write
+      #   id-token: write
+      #   pull-requests: write
+      # secrets:
+      #   github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
+      # with:
+      #   terraform_init_args: ${{ inputs.terraform_init_args }}
+      #   terraform_plan_args: ${{ inputs.terraform_plan_args }}
+      #   # Runs apply with parallelism of 1, required to avoid hitting Entra
+      #   # ID concurrency limits when multiple credentials are being deleted.
+      #   terraform_apply_args: ${{ format('{0} -parallelism=1', inputs.terraform_apply_args) }}
+      #   env: ${{ inputs.env }}
+      #   tfvars: ${{ inputs.tfvars }}
+      #   # additional_tools:

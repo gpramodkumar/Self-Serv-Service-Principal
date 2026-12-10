@@ -17,6 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      # True only once every repository Variable the built-in Azure/OIDC
+      # engine below needs is actually set - see CONTRIBUTING.md section
+      # 1f. Mirrors the same check in apply.yaml's detect-changes job.
+      engine_configured: ${{ vars.AUTOMATION_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != '' && vars.TF_STATE_RESOURCE_GROUP != '' && vars.TF_STATE_STORAGE_ACCOUNT != '' && vars.TF_STATE_CONTAINER != '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,15 +52,14 @@ jobs:
 
           jsonschema validate schemas/service_principal_yaml.schema.json "${yaml_files[@]}"
 
-  # NOTE: this job is a placeholder. It does not run `terraform plan` and
-  # does not touch any cloud account or Entra ID tenant. See CONTRIBUTING.md
-  # section 1a ("The CI execution engine") - until you supply your own
-  # reusable workflow (or inline the equivalent steps) and point this job at
-  # it, pull requests only get the schema validation above, not a plan
-  # preview.
-  ci-engine-not-configured:
+  # Mutually exclusive with `terraform` below - runs only when
+  # needs.validate.outputs.engine_configured == 'false'. See
+  # CONTRIBUTING.md's Quickstart checklist (section 1) for the full list of
+  # setup steps.
+  engine-not-configured:
     name: CI engine not configured
     needs: [validate]
+    if: needs.validate.outputs.engine_configured == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -63,22 +67,53 @@ jobs:
     steps:
       - name: Explain why no plan preview was generated
         run: |
-          echo "::warning::No Terraform plan preview was generated for this pull request. This public reference template doesn't ship a real CI execution engine - the piece that authenticates to your cloud/tenant and actually runs terraform plan. See CONTRIBUTING.md section 1a ('The CI execution engine') for what to supply before this step does real work. The YAML schema validation above did run, and is the actual gate this template enforces on its own."
+          echo "::warning::No Terraform plan preview was generated for this pull request. This repository ships a working Azure/OIDC Terraform engine by default (see the terraform job in this workflow file), but it only runs once the repository Variables and Entra ID setup it needs are in place - see CONTRIBUTING.md's Quickstart checklist (section 1). The YAML schema validation above did run, and is the actual gate this template enforces on its own."
           exit 0
 
-      # --- Reference only - this is what the real job looks like once
-      # --- you've built, or point at, your own reusable workflow
-      # --- (CONTRIBUTING.md 1a). Replace the step above with this, or
-      # --- with your own equivalent inlined steps.
-      #
-      # uses: <your-org>/<your-workflows-repo>/.github/workflows/tf-workspace-plan.yaml@<ref>
-      # permissions:
-      #   contents: read
-      #   actions: write
-      #   checks: write
-      #   id-token: write
-      #   pull-requests: write
-      # secrets:
-      #   github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
-      # # with:
-      # #   additional_tools:
+  # Mirrors the `terraform` job in apply.yaml but runs `terraform plan`
+  # instead of `apply`, with state locking disabled (-lock=false) since a
+  # PR shouldn't hold the state lock an eventual merge-triggered apply
+  # needs. Requires its OWN federated credential on the automation Entra ID
+  # app - GitHub issues a different OIDC subject for pull_request events
+  # than for a push to main, and Azure AD federated credential subjects
+  # match exactly, with no wildcards (see CONTRIBUTING.md section 1e). No
+  # naming constraint on this job (unlike apply.yaml's) - only the Apply
+  # workflow's job is inspected by generate-output-json.yaml/
+  # generate-output-markdown.yaml.
+  terraform:
+    name: Terraform Plan
+    needs: [validate]
+    if: needs.validate.outputs.engine_configured == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      ARM_CLIENT_ID: ${{ vars.AUTOMATION_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      TF_VAR_gh_workflow: "true"
+      TF_VAR_azure_public_client_id: ${{ vars.AUTOMATION_CLIENT_ID }}
+      TF_VAR_azure_public_tenant_id: ${{ vars.AZURE_TENANT_ID }}
+      TF_VAR_automation_client_id: ${{ vars.AUTOMATION_CLIENT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ vars.TF_STATE_CONTAINER }}" \
+            -backend-config="key=sp-automation/terraform.tfstate"
+
+      - name: Terraform Plan
+        run: terraform plan -input=false -lock=false

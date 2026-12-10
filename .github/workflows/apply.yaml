@@ -78,6 +78,12 @@ jobs:
       contents: read
     outputs:
       has_changes: ${{ steps.detect.outputs.has_changes }}
+      # True only once every repository Variable the built-in Azure/OIDC
+      # engine below needs is actually set - see CONTRIBUTING.md section
+      # 1f. Computed once here, in one place, so the two mutually exclusive
+      # jobs below can never disagree about whether the engine is
+      # configured.
+      engine_configured: ${{ vars.AUTOMATION_CLIENT_ID != '' && vars.AZURE_TENANT_ID != '' && vars.AZURE_SUBSCRIPTION_ID != '' && vars.TF_STATE_RESOURCE_GROUP != '' && vars.TF_STATE_STORAGE_ACCOUNT != '' && vars.TF_STATE_CONTAINER != '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,53 +115,81 @@ jobs:
           path: manifest.json
           retention-days: 1
 
-  # NOTE: this job is a placeholder. It does not run Terraform and does not
-  # touch any cloud account or Entra ID tenant. See CONTRIBUTING.md section
-  # 1a ("The CI execution engine") - until you supply your own reusable
-  # workflow (or inline the equivalent steps) and point this job at it, this
-  # repository only validates and reviews requests; it never applies them.
-  #
-  # IMPORTANT when you do wire up a real engine: rename this job's id back
-  # to `terraform` and its `name:` back to `Terraform Apply` (both appear in
-  # the commented-out block below). generate-output-json.yaml and
-  # generate-output-markdown.yaml detect a successful apply by looking for a
-  # job with exactly that id or name inside this workflow's run - if you
-  # uncomment the real job without restoring those, output generation will
-  # silently keep skipping forever instead of erroring, which is much
-  # harder to notice.
-  ci-engine-not-configured:
+  # Runs only when needs.detect-changes.outputs.engine_configured == 'false'
+  # - i.e. one or more of the six repository Variables the built-in engine
+  # below needs hasn't been set yet. See CONTRIBUTING.md's Quickstart
+  # checklist (section 1) for the full list of setup steps. This job and
+  # `terraform` below are mutually exclusive by design (see each one's
+  # `if:`) - exactly one of them runs per push.
+  engine-not-configured:
     name: CI engine not configured
     needs: [detect-changes]
-    if: needs.detect-changes.outputs.has_changes == 'true'
+    if: needs.detect-changes.outputs.has_changes == 'true' && needs.detect-changes.outputs.engine_configured == 'false'
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - name: Explain why nothing was applied
         run: |
-          echo "::warning::No Terraform apply happened. This public reference template doesn't ship a real CI execution engine - the piece that authenticates to your cloud/tenant and actually runs terraform plan/apply. See CONTRIBUTING.md section 1a ('The CI execution engine') for what to supply before this step does real work. Nothing has been created, changed, or deleted in any Entra ID tenant or cloud account by this run."
+          echo "::warning::No Terraform apply happened. This repository ships a working Azure/OIDC Terraform engine by default (see the terraform job in this workflow file), but it only runs once the repository Variables and Entra ID setup it needs are in place. See CONTRIBUTING.md's Quickstart checklist (section 1) for the full list. Nothing has been created, changed, or deleted in any Entra ID tenant or cloud account by this run."
           exit 0
 
-      # --- Reference only - this is what the real job looks like once
-      # --- you've built, or point at, your own reusable workflow
-      # --- (CONTRIBUTING.md 1a). Replace the step above with this, or
-      # --- with your own equivalent inlined steps.
-      #
-      # uses: <your-org>/<your-workflows-repo>/.github/workflows/tf-workspace-apply.yaml@<ref>
-      # permissions:
-      #   contents: read
-      #   actions: write
-      #   checks: write
-      #   id-token: write
-      #   pull-requests: write
-      # secrets:
-      #   github_access_config: ${{ secrets.GH_ACCESS_CONFIG }}
-      # with:
-      #   terraform_init_args: ${{ inputs.terraform_init_args }}
-      #   terraform_plan_args: ${{ inputs.terraform_plan_args }}
-      #   # Runs apply with parallelism of 1, required to avoid hitting Entra
-      #   # ID concurrency limits when multiple credentials are being deleted.
-      #   terraform_apply_args: ${{ format('{0} -parallelism=1', inputs.terraform_apply_args) }}
-      #   env: ${{ inputs.env }}
-      #   tfvars: ${{ inputs.tfvars }}
-      #   # additional_tools:
+  # The built-in CI execution engine: authenticates to Azure via GitHub
+  # OIDC (no stored secret - see CONTRIBUTING.md section 1e for the
+  # federated credential this needs) and runs terraform init/apply against
+  # the Azure Storage backend that ships as this template's default (see
+  # CONTRIBUTING.md section 1d). If you've swapped to a different backend,
+  # or want to delegate to a shared reusable workflow instead of inlining
+  # the steps here, replace this job's steps accordingly - just keep its
+  # id (`terraform`) and name (`Terraform Apply`) unchanged. generate-
+  # output-json.yaml and generate-output-markdown.yaml detect a successful
+  # apply by looking for a job with exactly that id or name inside this
+  # workflow's run - renaming it breaks output generation silently.
+  terraform:
+    name: Terraform Apply
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.has_changes == 'true' && needs.detect-changes.outputs.engine_configured == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_CLIENT_ID: ${{ vars.AUTOMATION_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      TF_VAR_gh_workflow: "true"
+      TF_VAR_azure_public_client_id: ${{ vars.AUTOMATION_CLIENT_ID }}
+      TF_VAR_azure_public_tenant_id: ${{ vars.AZURE_TENANT_ID }}
+      TF_VAR_automation_client_id: ${{ vars.AUTOMATION_CLIENT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+
+      - name: Apply extra environment variables (workflow_dispatch "env" input)
+        if: inputs.env != ''
+        run: echo "${{ inputs.env }}" >> "$GITHUB_ENV"
+
+      - name: Write extra tfvars (workflow_dispatch "tfvars" input)
+        if: inputs.tfvars != ''
+        run: |
+          cat > input.auto.tfvars <<'TFVARS_EOF'
+          ${{ inputs.tfvars }}
+          TFVARS_EOF
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ vars.TF_STATE_CONTAINER }}" \
+            -backend-config="key=sp-automation/terraform.tfstate" \
+            ${{ inputs.terraform_init_args }}
+
+      - name: Terraform Apply
+        run: terraform apply -auto-approve -input=false ${{ inputs.terraform_apply_args }} -parallelism=1

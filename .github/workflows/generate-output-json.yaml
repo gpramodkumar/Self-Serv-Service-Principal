@@ -114,52 +114,29 @@ jobs:
     permissions:
       contents: write
       id-token: write
+    env:
+      ARM_CLIENT_ID: ${{ vars.AUTOMATION_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: true
+      TF_VAR_gh_workflow: true
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
 
-      - name: Setup
-        id: setup
-        run: |
-          set -euo pipefail
-
-          workflow_config='${{ vars.WORKFLOW_CONFIG || '{}' }}'
-          backend_role_arn="$(jq -r '.backend.awsIamRoleArnRo' <<<"${workflow_config}")"
-
-          if [[ -z "${backend_role_arn}" ]] || [[ "${backend_role_arn}" == "null" ]]; then
-            echo "::error::Missing backend.awsIamRoleArnRo in WORKFLOW_CONFIG repository variable."
-            exit 1
-          fi
-
-          echo "backend_role_arn=${backend_role_arn}" >> "${GITHUB_OUTPUT}"
-
-      - name: Configure backend auth
-        id: auth
-        uses: your-org/gh-action-aws-auth@d8d9c0bec9a171518dbc7efd9df5ec2649371c6e # v0.3.0
-        with:
-          working_directory: .
-          profiles: |
-            { "backend": { "role_arn": "${{ steps.setup.outputs.backend_role_arn }}" }}
-          export_env: false
-          login: false
-
-      # - name: Create tfvars
-      #   run: |
-      #     set -euo pipefail
-      #     cat > input.auto.tfvars <<EOF
-      #     gh_workflow = true
-      #     EOF
-
       - name: Set-up Terraform
-        uses: your-org/gh-action-setup-tf@47e8a249d5fb0c2773a9540281636301d32a27bb # v0.8.0
-        with:
-          github_token: ${{ github.token }}
-          working_directory: .
+        uses: hashicorp/setup-terraform@v4.0.1
 
       - name: Terraform Init
-        run: terraform init -backend-config="profile=backend" -lockfile=readonly
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${{ vars.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ vars.TF_STATE_CONTAINER }}" \
+            -backend-config="key=sp-automation/terraform.tfstate" \
+            -lockfile=readonly
 
       - name: Preserve scripts before branch switch
         run: |

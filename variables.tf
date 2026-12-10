@@ -65,14 +65,14 @@ variable "gh_workflow" {
 # }
 
 variable "azure_public_client_id" {
-  description = "Azure public client ID."
+  description = "Client ID of the Azure AD application the azuread provider authenticates as (see providers.tf). Set via TF_VAR_azure_public_client_id or a CI secret - never hardcode a real value here."
   type        = string
   nullable    = true
   default     = null
 }
 
 variable "azure_public_tenant_id" {
-  description = "Azure public tenant ID."
+  description = "Tenant ID of the Azure AD tenant this workspace targets (see providers.tf). Set via TF_VAR_azure_public_tenant_id or a CI secret - never hardcode a real value here."
   type        = string
   nullable    = true
   default     = null
@@ -132,6 +132,6 @@ variable "workspace_tags" {
 }
 
 variable "automation_client_id" {
-  description = "Client ID of the service principal Terraform authenticates as in CI. This identity becomes the automation_owner of every app registration/service principal the workspace manages. Set via TF_VAR_automation_client_id or CI secret - do not hardcode."
+  description = "Client ID of the service principal Terraform authenticates as in CI (see data_sources.tf and CONTRIBUTING.md section 1b). Set via TF_VAR_automation_client_id or a CI secret - never hardcode a real value here."
   type        = string
 }

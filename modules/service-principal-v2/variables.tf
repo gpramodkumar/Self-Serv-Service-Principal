@@ -43,7 +43,7 @@ variable "primary_owner" {
 
   validation {
     condition     = can(regex(local.owner_upn_regex, var.primary_owner))
-    error_message = "primary_owner must be formatted as a UPN e.g. username@corp.example.com or username@b2b.example.com"
+    error_message = "primary_owner must be formatted as a UPN e.g. username@arcnodellc.onmicrosoft.com"
   }
 }
 
@@ -55,7 +55,7 @@ variable "additional_owners" {
 
   validation {
     condition     = alltrue([for upn in var.additional_owners : can(regex(local.owner_upn_regex, upn))])
-    error_message = "Each additional owner must be formatted as a UPN e.g. username@corp.example.com or username@b2b.example.com"
+    error_message = "Each additional owner must be formatted as a UPN e.g. username@arcnodellc.onmicrosoft.com"
   }
 }
 

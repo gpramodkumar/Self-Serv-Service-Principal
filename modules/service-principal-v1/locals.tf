@@ -9,7 +9,7 @@ locals {
   # your situation, add that transformation back in here before it's passed
   # to the azuread_users data source in data_sources.tf - see
   # CONTRIBUTING.md.
-  owner_upn_regex = "^[a-zA-Z0-9._%+-]+@(b2b|corp)\\.example\\.com$"
+  owner_upn_regex = "^[a-zA-Z0-9._%+-]+@(arcnodellc)\\.onmicrosoft\\.com$"
 
   # Merge primary_owner and additional_owners into a single flat list
   all_human_owner_upns = concat([var.primary_owner], tolist(var.additional_owners))

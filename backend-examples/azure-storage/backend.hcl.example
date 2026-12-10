@@ -1,7 +1,7 @@
 # Copy this file to backend.hcl (gitignored - don't commit your real
 # values) at the repo root and fill in your own values, then:
 #   terraform init -backend-config=backend.hcl
-resource_group_name = "your-terraform-state-rg"
-storage_account_name = "yourtfstateaccount"
-container_name       = "tfstate"
+resource_group_name  = "<your-resource-group>"
+storage_account_name = "<your-storage-account>"
+container_name       = "<your-container>"
 key                   = "sp-automation/terraform.tfstate"

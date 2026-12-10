@@ -2,9 +2,30 @@
 
 This folder is not populated in the main branch, by design.
 
-Go to the [output branch](https://github.com/your-org/sp-automation/tree/output/output/), where you'll find business unit subdirectories containing Markdown files with key information about each Entra app registration and service principal managed by this repository.
+Go to the [output branch](https://github.com/your-org/sp-automation/tree/output/output/) — **replace `your-org/sp-automation` with this repository's actual `<org>/<repo>` once you know it; that's a placeholder, not a working link** — where you'll find business unit subdirectories containing Markdown files with key information about each Entra app registration and service principal managed by this repository.
 
 You'll also find a file named `service_principals.json` containing a JSON-formatted list of all service principals currently managed by this repo, grouped by business unit. It's intended to always be current, because it runs immediately after Terraform and fetches its data from the Terraform state file.
+
+## Setup — nothing to do here, but two things that can silently break it
+
+You never create the `output` branch yourself: `generate-output-json.yaml`
+and `generate-output-markdown.yaml` create it automatically
+(`git checkout -b output` the first time, then `git push -f origin output`
+after every successful apply from then on). Two repository settings can
+block that push without the apply itself failing, so check them before you
+assume output generation is broken:
+
+1. **Settings → Actions → General → Workflow permissions** must allow
+   "Read and write permissions." A job's own `permissions: contents:
+   write` in the workflow YAML can only narrow this repository-level
+   default, never override a stricter one.
+2. **Branch protection rules** must not apply to `output` (directly, or
+   via a wildcard pattern) in a way that would reject a force-push — it's
+   bot-managed and never goes through a PR under normal operation.
+
+See `CONTRIBUTING.md` §1f for the full explanation, and §1 generally for
+everything else a new deployment needs configured before this folder
+(via the `output` branch) starts getting populated at all.
 
 ## Sample output
 

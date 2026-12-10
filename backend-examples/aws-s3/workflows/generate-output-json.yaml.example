@@ -1,0 +1,200 @@
+# AWS S3 variant of .github/workflows/generate-output-json.yaml.
+#
+# Use this instead of the default (Azure Storage) version if you've
+# switched the state backend to backend-examples/aws-s3/. Copy this file
+# over .github/workflows/generate-output-json.yaml, replacing it, rather
+# than hand-editing the Azure version's backend-config flags and auth
+# step. See CONTRIBUTING.md section 1d.
+#
+# Needs two repository Variables that the default (Azure) workflows don't
+# use: TF_STATE_AWS_ROLE_ARN (the IAM role this job assumes via GitHub
+# OIDC - read-only is enough, this job never applies) and
+# TF_STATE_AWS_REGION. TF_STATE_S3_BUCKET holds the bucket name, matching
+# backend.hcl.example's own `bucket` field.
+
+name: Generate Service Principals JSON
+
+on:
+  workflow_run:
+    workflows:
+      - Apply
+    types:
+      - completed
+  workflow_dispatch: {}
+
+permissions: read-all
+
+jobs:
+  gate:
+    name: Verify Upstream Apply Run
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      terraform_apply_succeeded: ${{ steps.inspect.outputs.terraform_apply_succeeded || steps.dispatch.outputs.terraform_apply_succeeded }}
+      head_sha: ${{ steps.result.outputs.head_sha || steps.dispatch.outputs.head_sha }}
+    steps:
+      - name: Verify upstream workflow conclusion and branch
+        id: result
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "proceed=true" >> "$GITHUB_OUTPUT"
+            echo "is_dispatch=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$CONCLUSION" != "success" ]]; then
+            echo "::notice::Skipping: Upstream workflow did not succeed (conclusion: $CONCLUSION)"
+            exit 0
+          fi
+
+          if [[ "$HEAD_BRANCH" != "main" ]]; then
+            echo "::notice::Skipping: Upstream workflow is not from main branch (branch: $HEAD_BRANCH)"
+            exit 0
+          fi
+
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Set outputs for manual dispatch
+        id: dispatch
+        if: steps.result.outputs.is_dispatch == 'true'
+        env:
+          GITHUB_SHA_VALUE: ${{ github.sha }}
+        run: |
+          echo "terraform_apply_succeeded=true" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${GITHUB_SHA_VALUE}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify upstream Terraform Apply job
+        id: inspect
+        if: steps.result.outputs.proceed == 'true' && steps.result.outputs.is_dispatch != 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const runId = context.payload.workflow_run.id;
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+              owner,
+              repo,
+              run_id: runId,
+              per_page: 100,
+            });
+
+            core.info('Available jobs: ' + jobs.map(j => `${j.id} (${j.name})`).join(', '));
+
+            const tfJob = jobs.find((job) =>
+              job.id === 'terraform' ||
+              job.name === 'Terraform Apply' ||
+              (job.name.toLowerCase().includes('apply') &&
+               !job.name.toLowerCase().includes('plan'))
+            );
+            const terraformApplySucceeded = tfJob && tfJob.conclusion === 'success';
+
+            if (!tfJob) {
+              core.warning(`Terraform Apply job not found in workflow run ${runId}.`);
+              core.warning('All jobs: ' + JSON.stringify(jobs.map(j => ({id: j.id, name: j.name, conclusion: j.conclusion}))));
+            } else if (terraformApplySucceeded) {
+              core.info(`Terraform Apply job found (id=${tfJob.id}, name=${tfJob.name}, conclusion=${tfJob.conclusion})`);
+            } else {
+              core.info(`Terraform Apply job was ${tfJob.conclusion}; continuing without generating output.`);
+            }
+
+            core.setOutput('terraform_apply_succeeded', terraformApplySucceeded ? 'true' : 'false');
+
+  generate-json:
+    name: Generate service_principals.json
+    needs: [gate]
+    concurrency:
+      group: output-branch
+      cancel-in-progress: false
+    if: |
+      needs.gate.outputs.terraform_apply_succeeded == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      TF_VAR_gh_workflow: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.TF_STATE_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.TF_STATE_AWS_REGION }}
+
+      - name: Set-up Terraform
+        uses: hashicorp/setup-terraform@v4.0.1
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ vars.TF_STATE_S3_BUCKET }}" \
+            -backend-config="key=sp-automation/terraform.tfstate" \
+            -backend-config="region=${{ vars.TF_STATE_AWS_REGION }}" \
+            -lockfile=readonly
+
+      - name: Preserve scripts before branch switch
+        run: |
+          set -euo pipefail
+
+          # Copy scripts to temp location so they are not overwritten when switching branches.
+          mkdir -p /tmp/scripts-backup
+          cp -r scripts/* /tmp/scripts-backup/
+
+      - name: Checkout output branch
+        run: |
+          set -euo pipefail
+
+          git fetch origin output || echo "ℹ️ Output branch does not exist yet - will create"
+
+          if git rev-parse origin/output >/dev/null 2>&1; then
+            git checkout -B output origin/output
+          else
+            git checkout -b output
+          fi
+
+      - name: Generate service principals JSON
+        run: |
+          set -euo pipefail
+          scriptFile="/tmp/scripts-backup/generate-output-json.sh"
+          chmod +x "$scriptFile"
+          "$scriptFile" "/tmp/service_principals.json"
+
+      - name: Move JSON to output directory
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          mv /tmp/service_principals.json output/service_principals.json
+
+      - name: Commit and push output file
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git add output/service_principals.json
+
+          if git diff --staged --quiet; then
+            echo "ℹ️ No changes to commit"
+          else
+            git commit -m "docs: update service principals JSON [skip ci]"
+            git push -f origin output
+            echo "✅ Service principals JSON committed and pushed to output branch"
+          fi

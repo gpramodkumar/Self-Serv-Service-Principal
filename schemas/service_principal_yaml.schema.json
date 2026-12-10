@@ -21,15 +21,15 @@
     },
     "primary_owner": {
       "type": "string",
-      "pattern": "^[a-zA-Z0-9._%+\\-]+@(b2b|corp)\\.example\\.com$",
-      "description": "The primary owner UPN. Must end with @b2b.example.com or @corp.example.com."
+      "pattern": "^[a-zA-Z0-9._%+\\-]+@(arcnodellc\\.onmicrosoft\\.com)$",
+      "description": "The primary owner UPN. Must end with @arcnodellc.onmicrosoft.com."
     },
     "additional_owners": {
       "type": "array",
       "items": {
         "type": "string",
-        "pattern": "^[a-zA-Z0-9._%+\\-]+@(b2b|corp)\\.example\\.com$",
-        "description": "UPN must end with @b2b.example.com or @corp.example.com."
+        "pattern": "^[a-zA-Z0-9._%+\\-]+@(arcnodellc\\.onmicrosoft\\.com)$",
+        "description": "UPN must end with @arcnodellc.onmicrosoft.com."
       },
       "description": "Optional additional human owner UPNs beyond the primary owner."
     },

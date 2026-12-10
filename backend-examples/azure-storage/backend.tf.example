@@ -1,7 +1,9 @@
-# Example Azure Storage backend. To use this instead of the default S3
-# backend: delete the root backend.tf and copy this file to backend.tf in
-# its place, then copy backend.hcl.example (in this same directory) to
-# backend.hcl at the repo root and fill in your own values.
+# Azure Storage backend (default)
+
+# This is what's active in `backend.tf` at the repo root by default. This
+# copy exists so you can get back to it easily if you've swapped to a
+# different backend and want to swap back, and so both options are visible
+# side by side in one place.
 #
 # use_azuread_auth authenticates via Azure AD - OIDC workload identity
 # federation in CI (the same mechanism this workspace already uses for the
